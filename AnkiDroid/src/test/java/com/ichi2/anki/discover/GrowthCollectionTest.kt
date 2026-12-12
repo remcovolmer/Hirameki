@@ -7,11 +7,11 @@ import com.ichi2.anki.libanki.CardType
 import com.ichi2.anki.libanki.QueueType
 import com.ichi2.testutils.JvmTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 /** Reading growth and archive cards from a real (in-memory) collection. */
 @RunWith(AndroidJUnit4::class)
@@ -50,7 +50,7 @@ class GrowthCollectionTest : JvmTest() {
         assertEquals(2, tokens.type)
         assertEquals("tokens", lessonSlugOf(tokens.tags))
         val lessons = listOf(LessonSummary(id = 1, slug = "tokens", title = "Tokens", track = "ai"))
-        val stats = computeGrowth(input.cards, input.reviews, lessons, System.currentTimeMillis())
+        val stats = computeGrowth(input.cards, input.reviews, lessons, nowMillis = 1_800_000_000_000L)
         assertEquals(1, stats.mastered)
         assertEquals(1, stats.new)
         assertEquals(1, stats.stack("pad:ai")?.mastered)

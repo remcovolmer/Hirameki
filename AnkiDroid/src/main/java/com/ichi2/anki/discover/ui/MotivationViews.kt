@@ -342,8 +342,8 @@ private fun GrowthLegend() {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         listOf(
             R.string.discover_growth_mastered to colors.primary,
-            R.string.discover_growth_learning to colors.tertiary,
-            R.string.discover_growth_new to colors.surfaceContainerHighest,
+            R.string.learning to colors.tertiary,
+            R.string.tags_dialog_option_new_cards to colors.surfaceContainerHighest,
         ).forEach { (label, color) ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(color))
@@ -409,7 +409,7 @@ internal fun SurpriseCard(
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                         )
                     } else {
-                        TextButton(onClick = { answerShown = true }) { Text(stringResource(R.string.discover_surprise_show_answer)) }
+                        TextButton(onClick = { answerShown = true }) { Text(stringResource(R.string.show_answer)) }
                     }
                 }
             }

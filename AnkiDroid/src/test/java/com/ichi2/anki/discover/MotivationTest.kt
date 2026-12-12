@@ -4,11 +4,11 @@ package com.ichi2.anki.discover
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 /** The Today menu, growth from the collection and the rules for surprises; no Android needed. */
 class MotivationTest {

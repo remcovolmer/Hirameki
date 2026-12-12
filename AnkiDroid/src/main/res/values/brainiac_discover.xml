@@ -201,8 +201,6 @@
     <string name="discover_growth_explanation">Mastered means Anki has the card at an interval of 3 weeks or more: you still knew it after weeks. Only you against yourself, earlier.</string>
     <string name="discover_growth_weekly">Mastered cards per week, last 12 weeks</string>
     <string name="discover_growth_mastered">Mastered</string>
-    <string name="discover_growth_learning">Learning</string>
-    <string name="discover_growth_new">New</string>
     <string name="discover_growth_per_stack">Per path and book</string>
     <string name="discover_growth_earlier">Earlier cards</string>
     <string name="discover_growth_counts">%1$d mastered · %2$d learning · %3$d new</string>
@@ -215,6 +213,5 @@
     <string name="discover_surprise_interval">One of your cards now sits at an interval of %d days or more.</string>
     <string name="discover_surprise_first_in_stack">Your first mastered card from %s.</string>
     <string name="discover_surprise_archive">An old card you are about to forget. Do you still know it?</string>
-    <string name="discover_surprise_show_answer">Show answer</string>
     <string name="discover_surprise_archive_note">This does not count as a review in Anki.</string>
 </resources>
