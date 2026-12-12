@@ -51,7 +51,8 @@ object DiscoverTestData {
            "right": {"title": "Embedding", "points": ["betekenis"]}, "verdict": "combineer"},
           {"type": "table", "headers": ["Model", "Dimensies"], "rows": [["klein", "384"], ["groot", "3072"]]},
           {"type": "flow", "nodes": [{"label": "Vraag", "note": "tekst"}, {"label": "Embedding"}]},
-          {"type": "code", "language": "json", "body": "{\"a\": 1}"}
+          {"type": "code", "language": "json", "body": "{\"a\": 1}"},
+          {"type": "figure", "svg": "<svg viewBox=\"0 0 10 10\"/>", "caption": "Een tijdlijn", "alt": "Drie jaartallen"}
         ]}
         """
 

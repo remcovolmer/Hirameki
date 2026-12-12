@@ -105,6 +105,35 @@ data class CodeBlock(
     val body: String,
 ) : LessonBlock
 
+/**
+ * A free drawing: chart, diagram, timeline, sketch. [svg] is a complete SVG document with a viewBox. Its colors are
+ * theme tokens such as `var(--ink)` (see [FIGURE_COLOR_TOKENS]), filled in by [themedSvg] so the drawing follows the
+ * light or dark theme. [caption] is md-lite under the drawing; [alt] describes it for screen readers.
+ */
+@Serializable
+data class FigureBlock(
+    val svg: String,
+    val caption: String? = null,
+    val alt: String? = null,
+) : LessonBlock
+
+/** The color tokens a figure may use, as `var(--name)`. */
+val FIGURE_COLOR_TOKENS = listOf("ink", "muted", "line", "surface", "accent", "accent2", "accent3", "good", "bad")
+
+private val colorTokenRegex = Regex("""var\(\s*--([a-zA-Z0-9-]+)\s*\)""")
+
+/**
+ * [svg] with every `var(--token)` replaced by its color in [palette] (hex such as `#1C1B1F`). An unknown token
+ * becomes the `ink` color, so a typo never leaves a shape black on a dark screen.
+ */
+fun themedSvg(
+    svg: String,
+    palette: Map<String, String>,
+): String {
+    val fallback = palette["ink"] ?: "#000000"
+    return colorTokenRegex.replace(svg) { match -> palette[match.groupValues[1]] ?: fallback }
+}
+
 private fun blockSerializer(type: String?): KSerializer<out LessonBlock>? =
     when (type) {
         "text" -> TextBlock.serializer()
@@ -114,6 +143,7 @@ private fun blockSerializer(type: String?): KSerializer<out LessonBlock>? =
         "table" -> TableBlock.serializer()
         "flow" -> FlowBlock.serializer()
         "code" -> CodeBlock.serializer()
+        "figure" -> FigureBlock.serializer()
         else -> null
     }
 
@@ -126,6 +156,7 @@ private fun typeOf(block: LessonBlock): String =
         is TableBlock -> "table"
         is FlowBlock -> "flow"
         is CodeBlock -> "code"
+        is FigureBlock -> "figure"
     }
 
 /** Reads `blocks`, dropping unknown types and blocks that do not match their type's fields. */

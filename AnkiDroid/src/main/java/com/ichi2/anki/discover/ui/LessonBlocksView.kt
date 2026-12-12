@@ -5,6 +5,8 @@ package com.ichi2.anki.discover.ui
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,16 +28,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -45,6 +62,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
 import com.ichi2.anki.R
 import com.ichi2.anki.discover.CalloutBlock
 import com.ichi2.anki.discover.CalloutKind
@@ -52,13 +74,16 @@ import com.ichi2.anki.discover.CodeBlock
 import com.ichi2.anki.discover.CompareBlock
 import com.ichi2.anki.discover.CompareSide
 import com.ichi2.anki.discover.ExampleBlock
+import com.ichi2.anki.discover.FigureBlock
 import com.ichi2.anki.discover.FlowBlock
 import com.ichi2.anki.discover.FlowNode
 import com.ichi2.anki.discover.LessonBlock
 import com.ichi2.anki.discover.LessonScreen
 import com.ichi2.anki.discover.TableBlock
 import com.ichi2.anki.discover.TextBlock
+import com.ichi2.anki.discover.themedSvg
 import com.ichi2.anki.ui.compose.theme.AnkiDroidTheme
+import java.nio.ByteBuffer
 
 /** Body text of a lesson: sized and spaced for reading, not for a list. */
 @Composable
@@ -96,6 +121,7 @@ internal fun LessonBlockView(block: LessonBlock) {
         is TableBlock -> TableView(block)
         is FlowBlock -> FlowView(block)
         is CodeBlock -> CodeView(block)
+        is FigureBlock -> FigureView(block)
     }
 }
 
@@ -410,6 +436,124 @@ private fun CodeView(block: CodeBlock) {
     }
 }
 
+/** The figure color tokens (see FIGURE_COLOR_TOKENS) in the current theme, as hex. */
+@Composable
+private fun figurePalette(): Map<String, String> {
+    val c = MaterialTheme.colorScheme
+    val dark = c.surface.luminance() < 0.5f
+    fun hex(color: Color) = "#" + (0xFFFFFF and color.toArgb()).toString(16).padStart(6, '0').uppercase()
+    return mapOf(
+        "ink" to hex(c.onSurface),
+        "muted" to hex(c.onSurfaceVariant),
+        "line" to hex(c.outlineVariant),
+        "surface" to hex(c.surfaceContainerHigh),
+        "accent" to hex(c.primary),
+        "accent2" to hex(c.tertiary),
+        "accent3" to hex(c.secondary),
+        "good" to if (dark) "#81C995" else "#1E8E3E",
+        "bad" to if (dark) "#F28B82" else "#D93025",
+    )
+}
+
+@Composable
+private fun rememberFigureRequest(svg: String): ImageRequest {
+    val context = LocalContext.current
+    val palette = figurePalette()
+    return remember(svg, palette) {
+        val themed = themedSvg(svg, palette)
+        ImageRequest
+            .Builder(context)
+            .data(ByteBuffer.wrap(themed.toByteArray(Charsets.UTF_8)))
+            .decoderFactory(SvgDecoder.Factory())
+            .memoryCacheKey("figure-${themed.hashCode()}")
+            .build()
+    }
+}
+
+/** A free drawing. Tap to see it full screen, where it can be zoomed and moved. */
+@Composable
+private fun FigureView(block: FigureBlock) {
+    val colors = MaterialTheme.colorScheme
+    val request = rememberFigureRequest(block.svg)
+    var enlarged by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AsyncImage(
+            model = request,
+            contentDescription = block.alt ?: block.caption,
+            contentScale = ContentScale.FillWidth,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(BLOCK_SHAPE)
+                    .clickable(onClickLabel = stringResource(R.string.discover_figure_enlarge)) { enlarged = true },
+        )
+        block.caption?.let { MdText(it, style = compactReadingStyle(), color = colors.onSurfaceVariant) }
+    }
+    if (enlarged) {
+        FigureDialog(request, block.alt ?: block.caption, onDismiss = { enlarged = false })
+    }
+}
+
+@Composable
+private fun FigureDialog(
+    request: ImageRequest,
+    description: String?,
+    onDismiss: () -> Unit,
+) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            offset = if (scale == 1f) Offset.Zero else offset + pan
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = description,
+                    contentScale = ContentScale.Fit,
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = offset.x
+                                translationY = offset.y
+                            },
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    Icon(
+                        painterResource(R.drawable.close_24px),
+                        contentDescription = stringResource(R.string.discover_figure_close),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A small timeline, to try the figure block in previews. */
+private const val SAMPLE_FIGURE_SVG =
+    """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120">
+  <line x1="20" y1="60" x2="300" y2="60" stroke="var(--line)" stroke-width="3"/>
+  <circle cx="40" cy="60" r="8" fill="var(--accent)"/>
+  <circle cx="160" cy="60" r="8" fill="var(--accent2)"/>
+  <circle cx="280" cy="60" r="8" fill="var(--bad)"/>
+  <text x="40" y="95" font-size="14" text-anchor="middle" fill="var(--ink)">1560</text>
+  <text x="160" y="95" font-size="14" text-anchor="middle" fill="var(--ink)">1588</text>
+  <text x="280" y="95" font-size="14" text-anchor="middle" fill="var(--muted)">1603</text>
+</svg>"""
+
 /** Every block type, for previews and for trying the layout. */
 internal val sampleBlocks: List<LessonBlock> =
     listOf(
@@ -430,6 +574,7 @@ internal val sampleBlocks: List<LessonBlock> =
             listOf(FlowNode("Vraag", "tekst van de gebruiker"), FlowNode("Embedding"), FlowNode("Dichtstbijzijnde", "top 5")),
         ),
         CodeBlock("json", """{"input": "schadelast", "model": "text-embedding-3-small", "dimensions": 1536}"""),
+        FigureBlock(SAMPLE_FIGURE_SVG, "Een tijdlijn als **vrije tekening**.", "Tijdlijn met drie jaartallen"),
     )
 
 @Preview(name = "Lesson blocks, light", heightDp = 2400)

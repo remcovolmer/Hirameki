@@ -29,6 +29,7 @@ class LessonBlocksTest {
                 TableBlock::class,
                 FlowBlock::class,
                 CodeBlock::class,
+                FigureBlock::class,
             ),
             blocks.map { it::class },
         )
@@ -55,6 +56,11 @@ class LessonBlocksTest {
         val flow = assertIs<FlowBlock>(blocks[5])
         assertEquals(listOf("Vraag", "Embedding"), flow.nodes.map { it.label })
         assertEquals(listOf("tekst", null), flow.nodes.map { it.note })
+
+        val figure = assertIs<FigureBlock>(blocks[7])
+        assertEquals("<svg viewBox=\"0 0 10 10\"/>", figure.svg)
+        assertEquals("Een tijdlijn", figure.caption)
+        assertEquals("Drie jaartallen", figure.alt)
 
         val code = assertIs<CodeBlock>(blocks[6])
         assertEquals("json", code.language)
@@ -171,5 +177,16 @@ class LessonBlocksTest {
         assertEquals(6, screen.blocks.size)
         assertNull(screen.heading)
         assertEquals(listOf(listOf("", "x")), assertIs<TableBlock>(screen.blocks[3]).normalizedRows)
+    }
+
+    @Test
+    fun `figure colors follow the theme and an unknown token becomes ink`() {
+        val svg = """<rect fill="var(--accent)" stroke="var( --line )"/><text fill="var(--typo)"/>"""
+        val palette = mapOf("ink" to "#111111", "accent" to "#2222AA", "line" to "#CCCCCC")
+
+        assertEquals(
+            """<rect fill="#2222AA" stroke="#CCCCCC"/><text fill="#111111"/>""",
+            themedSvg(svg, palette),
+        )
     }
 }
