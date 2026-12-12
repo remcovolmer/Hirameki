@@ -172,4 +172,6 @@
         <item quantity="other">%d lessons</item>
     </plurals>
     <string name="discover_left_out">Left out</string>
+    <string name="discover_figure_enlarge">Enlarge figure</string>
+    <string name="discover_figure_close">Close figure</string>
 </resources>
