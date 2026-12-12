@@ -58,6 +58,7 @@ internal fun DiscoverReviewScreen(
     onFeedback: (String) -> Unit,
     onReject: (RejectReason, String?) -> Unit,
     finished: @Composable () -> Unit,
+    onReviewLater: (() -> Unit)? = null,
 ) {
     Box(Modifier.fillMaxSize().padding(contentPadding)) {
         val proposal = state.currentProposal
@@ -76,6 +77,7 @@ internal fun DiscoverReviewScreen(
                 onApprove = onApprove,
                 onFeedback = onFeedback,
                 onReject = onReject,
+                onReviewLater = onReviewLater,
             )
         }
     }
@@ -93,6 +95,7 @@ private fun ProposalReview(
     onApprove: (Map<String, String>?) -> Unit,
     onFeedback: (String) -> Unit,
     onReject: (RejectReason, String?) -> Unit,
+    onReviewLater: (() -> Unit)?,
 ) {
     var dialog by rememberSaveable { mutableStateOf(ReviewDialog.None) }
     var changeMenuOpen by remember { mutableStateOf(false) }
@@ -111,7 +114,19 @@ private fun ProposalReview(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.discover_card_counter, index + 1, total), style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.discover_card_counter, index + 1, total),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                // not every card has to be decided in one go; the rest stays open for later
+                if (onReviewLater != null && !savedLocally) {
+                    TextButton(onClick = onReviewLater, enabled = !busy) {
+                        Text(stringResource(R.string.discover_review_later))
+                    }
+                }
+            }
             Text(
                 listOfNotNull(proposal.deck, proposal.notetype, proposal.step).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
