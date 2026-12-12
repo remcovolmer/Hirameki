@@ -441,7 +441,9 @@ private fun CodeView(block: CodeBlock) {
 private fun figurePalette(): Map<String, String> {
     val c = MaterialTheme.colorScheme
     val dark = c.surface.luminance() < 0.5f
+
     fun hex(color: Color) = "#" + (0xFFFFFF and color.toArgb()).toString(16).padStart(6, '0').uppercase()
+
     return mapOf(
         "ink" to hex(c.onSurface),
         "muted" to hex(c.onSurfaceVariant),
