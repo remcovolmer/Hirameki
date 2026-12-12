@@ -126,6 +126,7 @@ private fun DiscoverRouteTopBar(
             )
         DiscoverPage.Review -> DiscoverTopBar(title = lesson?.title.orEmpty(), onNavigateUp = back)
         DiscoverPage.BookDetail -> DiscoverTopBar(title = state.book?.title.orEmpty(), onNavigateUp = back)
+        DiscoverPage.Growth -> DiscoverTopBar(title = stringResource(R.string.discover_growth_title), onNavigateUp = back)
     }
 }
 
@@ -146,7 +147,19 @@ private fun LessonsTabContent(
                 onRetry = viewModel::refresh,
                 onOpenSettings = { viewModel.openSettings(DiscoverTab.Lessons) },
                 onDismissOrphan = viewModel::dismissOrphan,
+                today =
+                    TodayState(
+                        options = state.todayOptions,
+                        length = state.sessionLength,
+                        lessonsToday = state.lessonsToday,
+                        goalReached = state.todayGoalReached,
+                        growth = state.growth,
+                        onLength = viewModel::setSessionLength,
+                        onOpen = viewModel::openTodayOption,
+                        onOpenGrowth = viewModel::openGrowth,
+                    ),
             )
+        DiscoverPage.Growth -> GrowthScreen(state.growth, padding)
         DiscoverPage.Settings -> SettingsContent(state, viewModel, DiscoverTab.Lessons, padding)
         DiscoverPage.Stack ->
             state.openStack?.let { stack ->
@@ -176,6 +189,7 @@ private fun LessonsTabContent(
                     onApprove = viewModel::approve,
                     onFeedback = viewModel::sendFeedback,
                     onReject = viewModel::reject,
+                    onReviewLater = viewModel::reviewLater,
                     finished = {
                         val after = state.afterLesson
                         AfterLessonContent(
@@ -192,6 +206,10 @@ private fun LessonsTabContent(
                                 }
                             },
                             canGoToStack = (state.openStack?.total ?: 0) > 1,
+                            deferredCards = it.deferredCount,
+                            stackGrowth = it.stackGrowth,
+                            surprise = it.surprise,
+                            mastered = state.growth?.mastered ?: 0,
                         )
                     },
                 )

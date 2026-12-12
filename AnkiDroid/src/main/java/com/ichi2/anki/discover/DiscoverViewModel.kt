@@ -14,11 +14,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.random.Random
 
 enum class DiscoverTab { Lessons, Books }
 
-/** The pages of a tab: Lessons uses Overview, Settings, Stack, Lesson and Review; Books uses Overview, Settings and BookDetail. */
-enum class DiscoverPage { Overview, Settings, Stack, Lesson, Review, BookDetail }
+/**
+ * The pages of a tab: Lessons uses Overview, Settings, Stack, Lesson, Review and Growth; Books
+ * uses Overview, Settings and BookDetail.
+ */
+enum class DiscoverPage { Overview, Settings, Stack, Lesson, Review, BookDetail, Growth }
 
 /** An API failure, reduced to what the UI shows. */
 data class DiscoverError(
@@ -155,9 +161,20 @@ data class LessonState(
     /** Proposals whose note exists locally but whose "yes" has not reached the service. */
     val savedLocally: Set<Long> = emptySet(),
     val approvedCount: Int = 0,
+    /** "Rest later": the cards from [reviewIndex] on wait for another time. */
+    val deferred: Boolean = false,
+    /** The lesson was counted for today and given its chance of a surprise. */
+    val completed: Boolean = false,
+    /** Shown after the lesson, now and then. */
+    val surprise: Surprise? = null,
+    /** The cards of the lesson's stack in the collection, for one line after the lesson. */
+    val stackGrowth: StackGrowth? = null,
 ) {
-    val currentProposal: Proposal? get() = toReview.getOrNull(reviewIndex)
-    val reviewFinished: Boolean get() = lesson != null && reviewIndex >= toReview.size
+    val currentProposal: Proposal? get() = if (deferred) null else toReview.getOrNull(reviewIndex)
+    val reviewFinished: Boolean get() = lesson != null && (deferred || reviewIndex >= toReview.size)
+
+    /** Cards left for later with "Rest later". */
+    val deferredCount: Int get() = if (deferred) (toReview.size - reviewIndex).coerceAtLeast(0) else 0
 }
 
 /** What the screen after a finished lesson offers. */
@@ -198,7 +215,20 @@ data class DiscoverUiState(
     val message: DiscoverMessage? = null,
     /** Set when a stack walk ends with approved cards; the route starts the app's sync. */
     val syncRequested: Boolean = false,
+    /** What the user wants to do today. */
+    val sessionLength: SessionLength = SessionLength.Normal,
+    /** The local date, `yyyy-MM-dd`; seeds the Today card's pick. */
+    val today: String = "",
+    /** Lessons finished today. */
+    val lessonsToday: Int = 0,
+    /** Growth from the collection; null until loaded. */
+    val growth: GrowthStats? = null,
 ) {
+    val todayGoalReached: Boolean get() = lessonsToday >= sessionLength.lessons
+
+    /** The Today card's options; the surprise pick stays the same through the day. */
+    val todayOptions: List<TodayOption> get() = todayOptions(overview.stacks, Random(today.hashCode()))
+
     val isConfigured: Boolean get() = DiscoverConfig.parse(serverUrl, token) != null
     val config: DiscoverConfig? get() = DiscoverConfig.parse(serverUrl, token)
     val openStack: LessonStack? get() = openStackKey?.let { key -> overview.stacks.firstOrNull { it.key == key } }
@@ -225,7 +255,18 @@ class DiscoverViewModel(
     private val apiFactory: (DiscoverConfig) -> DiscoverApi,
     private val noteCreator: DiscoverNoteCreator,
     private val pendingApprovals: PendingApprovalStore,
+    private val growthSource: GrowthSource? = null,
+    private val motivation: MotivationStore = InMemoryMotivationStore(),
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val random: Random = Random.Default,
 ) : ViewModel() {
+    private fun dayKey(): String =
+        Instant
+            .ofEpochMilli(clock())
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+            .toString()
+
     private val _uiState =
         MutableStateFlow(
             DiscoverUiState(
@@ -235,6 +276,9 @@ class DiscoverViewModel(
                     pendingApprovals.all().let { all ->
                         OverviewState(pendingApprovals = all.count { it.awaitingReport }, orphans = all.filter { it.isOrphan })
                     },
+                sessionLength = motivation.sessionLength,
+                today = dayKey(),
+                lessonsToday = motivation.lessonsDoneOn(dayKey()),
             ),
         )
     val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
@@ -256,7 +300,10 @@ class DiscoverViewModel(
             _uiState.update { it.copy(overview = it.overview.copy(error = DiscoverError(DiscoverError.Kind.NotConfigured))) }
             return
         }
-        _uiState.update { it.copy(overview = it.overview.copy(loading = true, error = null)) }
+        val day = dayKey()
+        _uiState.update {
+            it.copy(overview = it.overview.copy(loading = true, error = null), today = day, lessonsToday = motivation.lessonsDoneOn(day))
+        }
         viewModelScope.launch {
             val pending = decisions(api).reportPendingApprovals()
             try {
@@ -276,6 +323,7 @@ class DiscoverViewModel(
                             ),
                     )
                 }
+                loadGrowth()
             } catch (e: DiscoverApiException) {
                 _uiState.update {
                     it.copy(
@@ -289,6 +337,101 @@ class DiscoverViewModel(
                     )
                 }
             }
+        }
+    }
+
+    // ---- today, growth and surprises ----
+
+    /** The length the user picks on the Today card; remembered on the device. */
+    fun setSessionLength(length: SessionLength) {
+        motivation.sessionLength = length
+        _uiState.update { it.copy(sessionLength = length) }
+    }
+
+    /** Opens a lesson from the Today card, inside its stack so "next lesson" follows the stack. */
+    fun openTodayOption(option: TodayOption) {
+        _uiState.update { it.copy(openStackKey = option.stack.key, approvedInStack = 0, lesson = null) }
+        openLesson(option.lesson)
+    }
+
+    fun openGrowth() {
+        _uiState.update { it.copy(lessonsPage = DiscoverPage.Growth) }
+        loadGrowth()
+    }
+
+    /** Reads the collection again; quietly keeps the last numbers when that fails. */
+    private fun loadGrowth() {
+        val source = growthSource ?: return
+        viewModelScope.launch {
+            try {
+                val stats = growthStats(source)
+                _uiState.update { it.copy(growth = stats) }
+            } catch (e: Exception) {
+                Timber.w(e, "Discover: could not read growth from the collection")
+            }
+        }
+    }
+
+    private suspend fun growthStats(source: GrowthSource): GrowthStats {
+        val input = source.growthInput()
+        return computeGrowth(input.cards, input.reviews, _uiState.value.overview.lessons, clock())
+    }
+
+    /** "Rest later": ends the review of this lesson; the remaining cards stay open on the server. */
+    fun reviewLater() {
+        val lessonState = _uiState.value.lesson ?: return
+        if (lessonState.busy || lessonState.lesson == null) return
+        updateLesson(lessonState.lessonId) { it.copy(deferred = true) }
+        completeLesson()
+        requestSyncIfStackFinished()
+    }
+
+    /**
+     * Counts the open lesson for today once its review is over, and gives it its chance of a
+     * surprise. Growth and the archive are read from the collection; when that fails, there is
+     * simply no surprise.
+     */
+    private fun completeLesson() {
+        val lessonState = _uiState.value.lesson ?: return
+        if (lessonState.completed || !lessonState.reviewFinished) return
+        val lessonId = lessonState.lessonId
+        updateLesson(lessonId) { it.copy(completed = true) }
+        // a lesson read before, opened again without cards to decide, is not new work today
+        if (lessonState.lesson?.status == LessonStatus.READ && lessonState.toReview.isEmpty()) return
+        val day = dayKey()
+        val done = motivation.lessonsDoneOn(day) + 1
+        motivation.lessonsDay = day
+        motivation.lessonsDone = done
+        _uiState.update { it.copy(today = day, lessonsToday = done) }
+        val source = growthSource ?: return
+        val stackKey =
+            _uiState.value.openStackKey ?: _uiState.value.overview.lessons
+                .firstOrNull { it.id == lessonId }
+                ?.let { stackOf(it).key }
+        viewModelScope.launch {
+            val stats =
+                try {
+                    growthStats(source)
+                } catch (e: Exception) {
+                    Timber.w(e, "Discover: could not read growth from the collection")
+                    null
+                }
+            val due = surpriseDue(random, day, motivation)
+            val archive =
+                if (due && stats != null && newMilestones(stats, motivation.seenMilestones).isEmpty()) {
+                    try {
+                        source.archiveCard()
+                    } catch (e: Exception) {
+                        Timber.w(e, "Discover: could not read an archive card")
+                        null
+                    }
+                } else {
+                    null
+                }
+            val surprise = if (due) pickSurprise(motivation, stats, archive) else null
+            surprise?.let { recordSurprise(motivation, day, it, stats) }
+            if (stats != null) _uiState.update { it.copy(growth = stats) }
+            updateLesson(lessonId) { it.copy(surprise = surprise, stackGrowth = stackKey?.let { key -> stats?.stack(key) }) }
         }
     }
 
@@ -528,6 +671,7 @@ class DiscoverViewModel(
         updateSummary(lesson.id) { it.copy(status = LessonStatus.READ) }
         _uiState.update { it.copy(lessonsPage = DiscoverPage.Review) }
         requestSyncIfStackFinished()
+        completeLesson()
         if (lesson.status == LessonStatus.READ) return
         viewModelScope.launch {
             try {
@@ -588,7 +732,10 @@ class DiscoverViewModel(
                 _uiState.update { it.copy(approvedInStack = it.approvedInStack + 1, unsyncedApprovals = it.unsyncedApprovals + 1) }
             }
             messageFor(outcome)?.let(::showMessage)
-            if (_uiState.value.lesson?.reviewFinished == true) requestSyncIfStackFinished()
+            if (_uiState.value.lesson?.reviewFinished == true) {
+                requestSyncIfStackFinished()
+                completeLesson()
+            }
         }
     }
 
@@ -643,6 +790,7 @@ class DiscoverViewModel(
         val target =
             when {
                 page == DiscoverPage.Settings -> DiscoverPage.Overview
+                page == DiscoverPage.Growth -> DiscoverPage.Overview
                 page == DiscoverPage.Stack -> DiscoverPage.Overview
                 stack != null && stack.total > 1 -> DiscoverPage.Stack
                 else -> DiscoverPage.Overview
@@ -650,8 +798,13 @@ class DiscoverViewModel(
         _uiState.update {
             it.copy(
                 lessonsPage = target,
-                lesson = if (page == DiscoverPage.Settings) it.lesson else null,
-                openStackKey = if (target == DiscoverPage.Overview && page != DiscoverPage.Settings) null else it.openStackKey,
+                lesson = if (page == DiscoverPage.Settings || page == DiscoverPage.Growth) it.lesson else null,
+                openStackKey =
+                    if (target == DiscoverPage.Overview && page != DiscoverPage.Settings && page != DiscoverPage.Growth) {
+                        null
+                    } else {
+                        it.openStackKey
+                    },
             )
         }
         // leaving a lesson or stack: sync what was approved on the way, reload the progress
@@ -696,6 +849,8 @@ class DiscoverViewModel(
                         apiFactory = { OkHttpDiscoverApi(it) },
                         noteCreator = CollectionDiscoverNoteCreator,
                         pendingApprovals = SharedPreferencesPendingApprovalStore(prefs),
+                        growthSource = CollectionGrowthSource,
+                        motivation = SharedPreferencesMotivationStore(prefs),
                     )
                 }
             }

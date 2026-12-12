@@ -172,4 +172,46 @@
         <item quantity="other">%d lessons</item>
     </plurals>
     <string name="discover_left_out">Left out</string>
+
+    <!-- Today, growth and surprises (0.5.0) -->
+    <string name="discover_today">Today</string>
+    <string name="discover_today_length_short">Short</string>
+    <string name="discover_today_length_normal">Normal</string>
+    <string name="discover_today_length_deep">Deep</string>
+    <string name="discover_today_length_short_hint">One lesson, about 5 minutes. Its cards may wait.</string>
+    <string name="discover_today_length_normal_hint">One lesson and its cards.</string>
+    <string name="discover_today_length_deep_hint">Two lessons.</string>
+    <string name="discover_today_option_path">Next in a path</string>
+    <string name="discover_today_option_book">Next in a book</string>
+    <string name="discover_today_option_surprise">Surprise me</string>
+    <string name="discover_today_progress">%1$d of %2$d done today</string>
+    <string name="discover_today_goal_reached">Done for today. More is fine, not needed.</string>
+    <string name="discover_today_nothing_open">Nothing open right now.</string>
+    <string name="discover_review_later">Rest later</string>
+    <plurals name="discover_cards_kept_for_later">
+        <item quantity="one">%d card kept for later</item>
+        <item quantity="other">%d cards kept for later</item>
+    </plurals>
+    <string name="discover_growth_title">What you know</string>
+    <plurals name="discover_growth_summary">
+        <item quantity="one">%d card mastered</item>
+        <item quantity="other">%d cards mastered</item>
+    </plurals>
+    <string name="discover_growth_last_four_weeks">%s in the last 4 weeks</string>
+    <string name="discover_growth_explanation">Mastered means Anki has the card at an interval of 3 weeks or more: you still knew it after weeks. Only you against yourself, earlier.</string>
+    <string name="discover_growth_weekly">Mastered cards per week, last 12 weeks</string>
+    <string name="discover_growth_mastered">Mastered</string>
+    <string name="discover_growth_per_stack">Per path and book</string>
+    <string name="discover_growth_earlier">Earlier cards</string>
+    <string name="discover_growth_counts">%1$d mastered · %2$d learning · %3$d new</string>
+    <string name="discover_growth_empty">No Brainiac cards in your collection yet.</string>
+    <string name="discover_growth_loading">Reading your collection…</string>
+    <string name="discover_stack_growth">You have %1$d cards from %2$s now, %3$d mastered.</string>
+    <string name="discover_surprise_label">By the way</string>
+    <string name="discover_surprise_mastered_first">Your first mastered card: you still knew it after three weeks.</string>
+    <string name="discover_surprise_mastered">You passed %1$d mastered cards. You now have %2$d.</string>
+    <string name="discover_surprise_interval">One of your cards now sits at an interval of %d days or more.</string>
+    <string name="discover_surprise_first_in_stack">Your first mastered card from %s.</string>
+    <string name="discover_surprise_archive">An old card you are about to forget. Do you still know it?</string>
+    <string name="discover_surprise_archive_note">This does not count as a review in Anki.</string>
 </resources>

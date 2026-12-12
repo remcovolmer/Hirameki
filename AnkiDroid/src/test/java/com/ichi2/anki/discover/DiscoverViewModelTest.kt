@@ -373,6 +373,148 @@ class DiscoverViewModelTest : JvmTest() {
             assertEquals("https://arxiv.org/abs/1706.03762", api.addedSources.single().url)
         }
 
+    private val motivation = InMemoryMotivationStore()
+    private var growthInput = GrowthInput(emptyList(), emptyList())
+    private var archive: ArchiveCard? = null
+    private val fakeGrowth =
+        object : GrowthSource {
+            override suspend fun growthInput() = growthInput
+
+            override suspend fun archiveCard() = archive
+        }
+    private val alwaysYes =
+        object : kotlin.random.Random() {
+            override fun nextBits(bitCount: Int) = 0
+        }
+
+    private fun motivatedViewModel(random: kotlin.random.Random = alwaysYes) =
+        DiscoverViewModel(
+            settings = settings,
+            apiFactory = { api },
+            noteCreator = TestCollectionNoteCreator { col },
+            pendingApprovals = InMemoryPendingApprovalStore(),
+            growthSource = fakeGrowth,
+            motivation = motivation,
+            random = random,
+        ).also { it.onShown(DiscoverTab.Lessons) }
+
+    @Test
+    fun `today offers path, book and another stack, and opens a lesson inside its stack`() =
+        runTest {
+            val vm = motivatedViewModel()
+
+            val options = vm.state.todayOptions
+            assertEquals(listOf(TodayOption.Kind.Path, TodayOption.Kind.Book, TodayOption.Kind.Surprise), options.map { it.kind })
+            assertEquals(201L, options[0].lesson.id)
+            assertEquals(103L, options[1].lesson.id)
+
+            vm.openTodayOption(options[0])
+            assertEquals(201L, vm.state.lesson?.lessonId)
+            assertEquals("pad:ai", vm.state.openStackKey)
+            vm.readAndDecideAll { approve() }
+            assertEquals("next lesson of the same stack", 202L, assertIs<AfterLesson.Next>(vm.state.afterLesson).lesson.id)
+        }
+
+    @Test
+    fun `the session length is remembered and a finished lesson counts for today`() =
+        runTest {
+            val vm = motivatedViewModel()
+            vm.setSessionLength(SessionLength.Deep)
+            assertEquals(SessionLength.Deep, motivation.sessionLength)
+
+            vm.openTodayOption(vm.state.todayOptions.first())
+            vm.readAndDecideAll { approve() }
+
+            assertEquals(1, vm.state.lessonsToday)
+            assertFalse("deep is two lessons", vm.state.todayGoalReached)
+            vm.openNextLesson()
+            vm.readAndDecideAll { approve() }
+            assertEquals(2, vm.state.lessonsToday)
+            assertTrue(vm.state.todayGoalReached)
+        }
+
+    @Test
+    fun `rest later ends the review and keeps the remaining cards open`() =
+        runTest {
+            api.cardsPerLesson = 3
+            val vm = motivatedViewModel()
+            vm.openStack("bron:3")
+            vm.continueStack()
+            vm.finishReading()
+            vm.approve()
+
+            vm.reviewLater()
+
+            val lesson = assertNotNull(vm.state.lesson)
+            assertTrue(lesson.reviewFinished)
+            assertNull(lesson.currentProposal)
+            assertEquals(2, lesson.deferredCount)
+            assertEquals(1, api.decisions.size)
+            assertEquals(1, vm.state.lessonsToday)
+            assertEquals(
+                "the lesson still has cards",
+                103L,
+                vm.state.openStack
+                    ?.nextLesson
+                    ?.id,
+            )
+        }
+
+    @Test
+    fun `a finished lesson can bring a milestone, once a day`() =
+        runTest {
+            growthInput =
+                GrowthInput(
+                    cards = (1..12).map { GrowthCard(it.toLong(), type = 2, interval = 30, tags = listOf("les::les-201")) },
+                    reviews = emptyList(),
+                )
+            val vm = motivatedViewModel()
+            vm.openTodayOption(vm.state.todayOptions.first())
+            vm.readAndDecideAll { approve() }
+
+            assertEquals(Surprise.MasteredCount(10), vm.state.lesson?.surprise)
+            assertEquals(
+                12,
+                vm.state.lesson
+                    ?.stackGrowth
+                    ?.mastered,
+            )
+            assertEquals(12, vm.state.growth?.mastered)
+
+            vm.openNextLesson()
+            vm.readAndDecideAll { approve() }
+            assertNull(vm.state.lesson?.surprise, "one surprise a day")
+        }
+
+    @Test
+    fun `without the dice there is no surprise`() =
+        runTest {
+            archive = ArchiveCard(1, "Vraag", "Antwoord")
+            val never =
+                object : kotlin.random.Random() {
+                    override fun nextBits(bitCount: Int) = (1 shl bitCount) - 1
+                }
+            val vm = motivatedViewModel(never)
+            vm.openTodayOption(vm.state.todayOptions.first())
+            vm.readAndDecideAll { approve() }
+
+            assertNull(vm.state.lesson?.surprise)
+            assertNull(motivation.lastSurpriseDay)
+        }
+
+    @Test
+    fun `growth opens as its own page and back returns to the list`() =
+        runTest {
+            val vm = motivatedViewModel()
+
+            vm.openGrowth()
+            assertEquals(DiscoverPage.Growth, vm.state.lessonsPage)
+            assertEquals(0, vm.state.growth?.total)
+
+            assertTrue(vm.back(DiscoverTab.Lessons))
+            assertEquals(DiscoverPage.Overview, vm.state.lessonsPage)
+        }
+
     @Test
     fun `settings and back are per tab`() =
         runTest {
